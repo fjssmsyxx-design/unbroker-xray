@@ -25,10 +25,13 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 
+const os = require('os');
 const PORT = Number(process.env.PORT) || 3000;
 const XRAY_PORT = 10000;
-const XRAY_BIN = path.join(__dirname, 'xray');
-const CONFIG_PATH = path.join(__dirname, 'config.json');
+// 第 1 轮教训（2026-12-03）：执行期 /app 为只读，写 /app/xray 报 EACCES；
+// 二进制与生成的 config.json 改放 os.tmpdir()（/tmp），模板仍从仓库目录读。
+const XRAY_BIN = path.join(os.tmpdir(), 'xray');
+const CONFIG_PATH = path.join(os.tmpdir(), 'config.json');
 const TEMPLATE_PATH = path.join(__dirname, 'config.json.template');
 const LOCAL_ENV_PATH = path.join(__dirname, 'local.env');
 // 默认下载源：本轮询 Eurobase 仓库的 Release 附件（裸二进制，无需 unzip）。
