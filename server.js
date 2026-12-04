@@ -1,21 +1,20 @@
-// Unbroker Cloud 部署自启动前置层（未实测）。
-// 零依赖，只用 Node.js 内置 http / net / https / fs / child_process。
-// 职责：
-//   ① 读 UUID / WSPATH（环境变量优先，其次本地 local.env；缺 UUID 即退出报错）；
-//   ② 若本地无 xray，从 Release 附件下载裸二进制（跟随重定向，chmod 755，
+// Unbroker Cloud 家宽出口版前置层（桥接版，未部署到线上）。
+// 与线上 server.js 的唯一功能差别：多读一个环境变量 BRIDGE_UUID，并在
+// 生成 config.json 时替换模板里的 <BRIDGE_UUID>。其余逻辑完全相同：
+//   ① 读 UUID / WSPATH / BRIDGE_UUID（环境变量优先，其次本地 local.env；
+//      缺 UUID 或 BRIDGE_UUID 即退出报错）；
+//   ② 若 /tmp 无 xray，从 Release 附件下载裸二进制（跟随重定向，chmod 755，
 //      小于 30MB 即报错退出；仓库里不放二进制，避开 GitHub 网页上传 25MB 上限）；
 //   ③ 用 config.json.template 生成 config.json（内部端口固定 10000）；
-//   ④ 后台拉起 ./xray run -c config.json，输出接到本进程 stdout/stderr
-//      （控制台 Logs 可见，保留 7 天）；xray 退出即本进程一并退出，让平台重启并留下日志；
+//   ④ 后台拉起 ./xray run -c config.json，输出接到本进程 stdout/stderr；
+//      xray 退出即本进程一并退出，让平台重启并留下日志；
 //   ⑤ 当前置 HTTP 层监听 0.0.0.0:$PORT（平台注入，默认 3000）：
 //      GET / 返回 200；/health 返回 200；
 //      $WSPATH 上的 WebSocket Upgrade 按原始请求字节原样转发到本机 Xray
 //      （127.0.0.1:10000），由 Xray 自己完成 WS 握手；其他普通 HTTP 返回 404。
-// 未在文件中找到、部署时须实测的三点：
-//   (a) $PORT 环境变量的惯例（本文件以 process.env.PORT 为准，未注入时默认 3000）；
-//   (b) Cloud Apps 是否支援 WebSocket（若平台前置不透传 Upgrade，本配方即失效）；
-//   (c) 执行期下载二进位档是否允许（若出站被挡或执行权限被禁，xray 无法启动）。
-//   三点任一失败即停在该步、回报考点，不硬绕。
+// 家宽出口的反向隧道不需要第二条 WS 路径：家宽机上的 portal 以 BRIDGE_UUID
+// 拨同一条 WSPATH，Xray 按 UUID 认出反向客户端（reverse-out），手机用户则
+// 按 email（phone@home）分流进反向隧道。见 bridge-config.json.template。
 // 凭据只用环境变量或本地 local.env（本文件不含任何真实 UUID、路径、主机名）。
 'use strict';
 const http = require('http');
@@ -57,10 +56,15 @@ function loadLocalEnv() {
 loadLocalEnv();
 
 const UUID = process.env.UUID || '';
+const BRIDGE_UUID = process.env.BRIDGE_UUID || '';
 let WSPATH = process.env.WSPATH || '/ws';
 if (!WSPATH.startsWith('/')) WSPATH = '/' + WSPATH;
 if (!UUID) {
   console.error('missing UUID: set it in the stack environment or in local.env');
+  process.exit(1);
+}
+if (!BRIDGE_UUID) {
+  console.error('missing BRIDGE_UUID: set it in the stack environment or in local.env');
   process.exit(1);
 }
 
@@ -111,7 +115,8 @@ function writeConfig() {
   const out = tpl
     .replace('${PORT}', String(XRAY_PORT))
     .replace(/<UUID>/g, UUID)
-    .replace(/<WSPATH>/g, WSPATH);
+    .replace(/<WSPATH>/g, WSPATH)
+    .replace(/<BRIDGE_UUID>/g, BRIDGE_UUID);
   fs.writeFileSync(CONFIG_PATH, out);
   console.log('config.json written, xray internal port=' + XRAY_PORT + ' wspath=' + WSPATH);
 }
