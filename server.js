@@ -149,6 +149,17 @@ const server = http.createServer((req, res) => {
     res.end('ok\n');
     return;
   }
+  // Shadowrocket 可用的订阅：GET /sub 返回 VLESS 节点链接（明文一行）。
+  // 入口域名即本服务域名（Unbroker 分配），从中国可达，所以订阅能拉取；
+  // UUID/WSPATH 来自面板环境变量，不进仓库；出口已由 Xray 经 UR 日本家宽中继。
+  if (req.url === '/sub' || req.url === '/subscription') {
+    const host = 'unbroker-xray-15yb9r1.apps.unbroker.cloud';
+    const link = 'vless://' + UUID + '@' + host + ':443?encryption=none&security=tls&sni=' + host +
+      '&type=ws&path=' + encodeURIComponent(WSPATH) + '#Unbroker-JP';
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(link + '\n');
+    return;
+  }
   res.writeHead(404, { 'Content-Type': 'text/plain' });
   res.end('not found\n');
 });
