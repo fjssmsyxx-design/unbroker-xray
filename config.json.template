@@ -25,8 +25,36 @@
   ],
   "outbounds": [
     {
+      "tag": "ur",
+      "protocol": "http",
+      "settings": {
+        "servers": [
+          {
+            "address": "<UR_HOST>",
+            "port": <UR_PORT>,
+            "users": [
+              {
+                "user": "<UR_TOKEN>",
+                "pass": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "tag": "freedom",
       "protocol": "freedom",
       "settings": {}
     }
-  ]
+  ],
+  "routing": {
+    "rules": [
+      {
+        "type": "field",
+        "outboundTag": "ur",
+        "network": "tcp"
+      }
+    ]
+  }
 }

@@ -1,20 +1,20 @@
-// Unbroker Cloud 家宽出口版前置层（桥接版，未部署到线上）。
-// 与线上 server.js 的唯一功能差别：多读一个环境变量 BRIDGE_UUID，并在
-// 生成 config.json 时替换模板里的 <BRIDGE_UUID>。其余逻辑完全相同：
-//   ① 读 UUID / WSPATH / BRIDGE_UUID（环境变量优先，其次本地 local.env；
-//      缺 UUID 或 BRIDGE_UUID 即退出报错）；
-//   ② 若 /tmp 无 xray，从 Release 附件下载裸二进制（跟随重定向，chmod 755，
+// Unbroker Cloud 部署自启动前置层（URnetwork 日本家宽中继版）。
+// 零依赖，只用 Node.js 内置 http / net / https / fs / child_process。
+// 职责：
+//   ① 读 UUID / WSPATH / UR_TOKEN（环境变量优先，其次本地 local.env；缺 UUID 或 UR_TOKEN 即退出报错）；
+//   ② 若本地无 xray，从 Release 附件下载裸二进制（跟随重定向，chmod 755，
 //      小于 30MB 即报错退出；仓库里不放二进制，避开 GitHub 网页上传 25MB 上限）；
 //   ③ 用 config.json.template 生成 config.json（内部端口固定 10000）；
-//   ④ 后台拉起 ./xray run -c config.json，输出接到本进程 stdout/stderr；
-//      xray 退出即本进程一并退出，让平台重启并留下日志；
+//   ④ 后台拉起 ./xray run -c config.json，输出接到本进程 stdout/stderr
+//      （控制台 Logs 可见，保留 7 天）；xray 退出即本进程一并退出，让平台重启并留下日志；
 //   ⑤ 当前置 HTTP 层监听 0.0.0.0:$PORT（平台注入，默认 3000）：
 //      GET / 返回 200；/health 返回 200；
 //      $WSPATH 上的 WebSocket Upgrade 按原始请求字节原样转发到本机 Xray
 //      （127.0.0.1:10000），由 Xray 自己完成 WS 握手；其他普通 HTTP 返回 404。
-// 家宽出口的反向隧道不需要第二条 WS 路径：家宽机上的 portal 以 BRIDGE_UUID
-// 拨同一条 WSPATH，Xray 按 UUID 认出反向客户端（reverse-out），手机用户则
-// 按 email（phone@home）分流进反向隧道。见 bridge-config.json.template。
+// GFW 优化：手机经 VLESS+WS+TLS 连到本节点后，出站经 HTTP 走 UR 日本家宽代理
+// （出口为日本住宅 IP）。明文 HTTP 代理直连会被 GFW 拦，必须经本节点中继。
+// 本版已去掉桥接版的 BRIDGE_UUID 要求（仓库曾被桥接版覆盖，见 2026-12-04），
+// 回到单客户端直连 + UR 中继；UR_TOKEN 只放面板环境变量，绝不进仓库。
 // 凭据只用环境变量或本地 local.env（本文件不含任何真实 UUID、路径、主机名）。
 'use strict';
 const http = require('http');
@@ -56,15 +56,20 @@ function loadLocalEnv() {
 loadLocalEnv();
 
 const UUID = process.env.UUID || '';
-const BRIDGE_UUID = process.env.BRIDGE_UUID || '';
 let WSPATH = process.env.WSPATH || '/ws';
 if (!WSPATH.startsWith('/')) WSPATH = '/' + WSPATH;
 if (!UUID) {
   console.error('missing UUID: set it in the stack environment or in local.env');
   process.exit(1);
 }
-if (!BRIDGE_UUID) {
-  console.error('missing BRIDGE_UUID: set it in the stack environment or in local.env');
+// URnetwork 日本家宽中继（GFW 优化）：手机经 VLESS+WS+TLS 连到本节点后，
+// 出站经 HTTP 走 UR 代理，出口变为日本住宅 IP。明文 HTTP 代理直连会被 GFW 拦，
+// 所以必须经本节点中继。UR_TOKEN 为 UR 代理的 auth_token（凭据，只放面板环境变量，绝不进仓库）。
+const UR_HOST = process.env.UR_HOST || 'by-us-fmt-5-edge-1.bringyour.com';
+const UR_PORT = process.env.UR_PORT || '7130';
+const UR_TOKEN = process.env.UR_TOKEN || '';
+if (!UR_TOKEN) {
+  console.error('missing UR_TOKEN: set it in the stack environment or in local.env');
   process.exit(1);
 }
 
@@ -116,7 +121,9 @@ function writeConfig() {
     .replace('${PORT}', String(XRAY_PORT))
     .replace(/<UUID>/g, UUID)
     .replace(/<WSPATH>/g, WSPATH)
-    .replace(/<BRIDGE_UUID>/g, BRIDGE_UUID);
+    .replace(/<UR_HOST>/g, UR_HOST)
+    .replace(/<UR_PORT>/g, String(UR_PORT))
+    .replace(/<UR_TOKEN>/g, UR_TOKEN);
   fs.writeFileSync(CONFIG_PATH, out);
   console.log('config.json written, xray internal port=' + XRAY_PORT + ' wspath=' + WSPATH);
 }
